@@ -521,17 +521,16 @@ function getMonthData(year,month){
 
  const rows=entries.filter(e=>e.date.startsWith(key));
 
- const normalRows=rows.filter(e=>!e.ph);
  const phRows=rows.filter(e=>e.ph);
- const hours=normalRows.reduce((sum,e)=>{
+ const hours=rows.reduce((sum,e)=>{
   return sum+duration(e.start,e.end,e.break);
  },0);
  const phDays=new Set(phRows.map(e=>e.date)).size;
  const phHours=phRows.reduce((sum,e)=>sum+duration(e.start,e.end,e.break),0);
 
- const days=new Set(normalRows.map(e=>e.date)).size;
+ const days=new Set(rows.map(e=>e.date)).size;
 
- const earned=normalRows.reduce((sum,e)=>{
+ const earned=rows.reduce((sum,e)=>{
   const h=duration(e.start,e.end,e.break);
   return sum+h*rate;
  },0);
@@ -601,9 +600,9 @@ function renderMonthly(){
   const info=document.createElement("div");
   info.className="month-info";
   info.textContent=
-   data.days+" normal working days · "+
-   fmt(data.hours)+" normal hours · "+
-   data.phDays+" PH day(s) ("+fmt(data.phHours)+" hrs, basic rate included)";
+   data.days+" working days · "+
+   fmt(data.hours)+" total hours · "+
+   data.phDays+" PH day(s) ("+fmt(data.phHours)+" hrs, included at basic rate)";
 
   left.append(name,info);
 
@@ -1241,7 +1240,7 @@ $("csv").onclick=()=>{
      e.date,e.start,e.end,e.break,
      h.toFixed(2),rate,
      e.ph?"PH":"No",
-     e.ph?"":(h*rate).toFixed(2),
+     (h*rate).toFixed(2),
      payment?Number(payment.grossAmount??(h*rate)).toFixed(2):"",
      payment?Number(payment.epf||0).toFixed(2):"",
      payment?Number(payment.socso||0).toFixed(2):"",
