@@ -603,7 +603,7 @@ function renderMonthly(){
   info.textContent=
    data.days+" normal working days · "+
    fmt(data.hours)+" normal hours · "+
-   data.phDays+" PH day(s) ("+fmt(data.phHours)+" hrs, excluded)";
+   data.phDays+" PH day(s) ("+fmt(data.phHours)+" hrs, basic rate included)";
 
   left.append(name,info);
 
@@ -835,15 +835,14 @@ function render(){
   .filter(e=>e.date.startsWith(month))
   .sort((a,b)=>b.date.localeCompare(a.date));
 
- const normalRows=rows.filter(e=>!e.ph);
- const total=normalRows.reduce((sum,e)=>{
+ const total=rows.reduce((sum,e)=>{
   return sum+duration(e.start,e.end,e.break);
  },0);
- const totalSalary=normalRows.reduce((sum,e)=>{
+ const totalSalary=rows.reduce((sum,e)=>{
   return sum+duration(e.start,e.end,e.break)*rate;
  },0);
 
- $("days").textContent=new Set(normalRows.map(e=>e.date)).size;
+ $("days").textContent=new Set(rows.map(e=>e.date)).size;
  $("hours").textContent=fmt(total);
  $("salary").textContent=money(totalSalary);
 
@@ -889,7 +888,7 @@ function render(){
 
   const pay=document.createElement("div");
   pay.className="record-pay";
-  pay.textContent=e.ph?"PH · excluded":money(h*rate);
+  pay.textContent=money(h*rate)+(e.ph?" · PH":"");
 
   const mini=document.createElement("div");
   mini.className="mini";
@@ -1227,7 +1226,7 @@ $("csv").onclick=()=>{
  const lines=[
   [
    "Date","Clock In","Clock Out","Break Minutes",
-   "Hours","Rate RM","PH Remark","Normal Gross Salary RM (PH excluded)",
+   "Hours","Rate RM","PH Remark","Basic Gross Salary RM (PH at RM10/hour)",
    "EPF RM","SOCSO RM","EIS RM","Net Salary Received RM",
    "Payment Status","Payment Date"
   ],
