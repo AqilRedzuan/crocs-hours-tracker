@@ -521,13 +521,17 @@ function getMonthData(year,month){
 
  const rows=entries.filter(e=>e.date.startsWith(key));
 
- const hours=rows.reduce((sum,e)=>{
+ const normalRows=rows.filter(e=>!e.ph);
+ const phRows=rows.filter(e=>e.ph);
+ const hours=normalRows.reduce((sum,e)=>{
   return sum+duration(e.start,e.end,e.break);
  },0);
+ const phDays=new Set(phRows.map(e=>e.date)).size;
+ const phHours=phRows.reduce((sum,e)=>sum+duration(e.start,e.end,e.break),0);
 
- const days=new Set(rows.map(e=>e.date)).size;
+ const days=new Set(normalRows.map(e=>e.date)).size;
 
- const earned=rows.reduce((sum,e)=>{
+ const earned=normalRows.reduce((sum,e)=>{
   const h=duration(e.start,e.end,e.break);
   return sum+h*rate;
  },0);
@@ -535,13 +539,14 @@ function getMonthData(year,month){
  const deductions=payment
   ?Number(payment.epf||0)+Number(payment.socso||0)+Number(payment.eis||0)
   :0;
- const expectedNet=Math.max(0,earned-deductions);
+ const payslipGross=payment?Number(payment.grossAmount??earned):earned;
+ const expectedNet=Math.max(0,payslipGross-deductions);
  const received=payment?Number(payment.amount||0):0;
  const outstanding=Math.max(0,expectedNet-received);
  const paid=!!payment&&outstanding<0.005;
 
  return{
-  key,rows,hours,days,earned,
+  key,rows,hours,days,earned,phDays,phHours,
   payment,paid,expectedNet,
   received,outstanding
  };
@@ -596,8 +601,9 @@ function renderMonthly(){
   const info=document.createElement("div");
   info.className="month-info";
   info.textContent=
-   data.days+" working days · "+
-   fmt(data.hours)+" hours";
+   data.days+" normal working days · "+
+   fmt(data.hours)+" normal hours · "+
+   data.phDays+" PH day(s) ("+fmt(data.phHours)+" hrs, excluded)";
 
   left.append(name,info);
 
@@ -614,10 +620,25 @@ function renderMonthly(){
   card.append(top,status);
 
   if(data.payment){
+   const variance=Number(data.payment.grossAmount||0)-data.earned;
+   const compare=document.createElement("div");
+   compare.className="month-info";
+   if(Math.abs(variance)<0.005){
+    compare.textContent="Payslip tally: MATCH";
+   }else{
+    const label=variance>0?"MORE than normal-hours estimate":"LESS than normal-hours estimate";
+    compare.textContent="Payslip tally: "+label+" by "+money(Math.abs(variance))+
+     (data.payment.varianceReason?" · Reason: "+data.payment.varianceReason:" · Reason not recorded");
+   }
+   card.append(compare);
+  }
+
+  if(data.payment){
    const date=document.createElement("div");
    date.className="payment-date";
    date.textContent="Received on "+data.payment.date+
     " · Net received: "+money(data.payment.amount)+
+    " · Payslip gross: "+money(data.payment.grossAmount||0)+
     " · Expected net: "+money(data.expectedNet)+
     " · Pending: "+money(data.outstanding);
    const deductions=document.createElement("div");
@@ -736,26 +757,47 @@ async function markPaid(key,amount){
   return Number(value.toFixed(2));
  };
 
- const epf=askAmount("EPF deduction",0);
- if(epf===null||Number.isNaN(epf))return;
- const socso=askAmount("SOCSO deduction",0);
- if(socso===null||Number.isNaN(socso))return;
- const eis=askAmount("EIS deduction",0);
- if(eis===null||Number.isNaN(eis))return;
- const suggestedNet=Math.max(0,amount-epf-socso-eis);
  const previousPayment=payments[key];
+ const payslipGross=askAmount(
+  "gross salary shown on payslip",
+  previousPayment?Number(previousPayment.grossAmount||amount):amount
+ );
+ if(payslipGross===null||Number.isNaN(payslipGross))return;
+ const epf=askAmount("EPF deduction",previousPayment?Number(previousPayment.epf||0):0);
+ if(epf===null||Number.isNaN(epf))return;
+ const socso=askAmount("SOCSO deduction",previousPayment?Number(previousPayment.socso||0):0);
+ if(socso===null||Number.isNaN(socso))return;
+ const eis=askAmount("EIS deduction",previousPayment?Number(previousPayment.eis||0):0);
+ if(eis===null||Number.isNaN(eis))return;
+ const suggestedNet=Math.max(0,payslipGross-epf-socso-eis);
  const net=askAmount(
   "total net salary received so far (enter cumulative amount)",
   previousPayment?Number(previousPayment.amount||0):suggestedNet
  );
  if(net===null||Number.isNaN(net))return;
 
+ const variance=Number((payslipGross-amount).toFixed(2));
+ let varianceReason=previousPayment?.varianceReason||"";
+ if(Math.abs(variance)>=0.005){
+  const defaultReason=variance>0?"PH / OT / allowance / adjustment":"Missing hours / payroll adjustment";
+  const reason=prompt(
+   (variance>0?"Payslip is MORE":"Payslip is LESS")+
+   " than normal-hours estimate by "+money(Math.abs(variance))+
+   ". Enter the reason (e.g. PH, OT HR3, allowance, missing hours, adjustment):",
+   defaultReason
+  );
+  if(reason===null)return;
+  varianceReason=reason.trim();
+ }
+
  const previous=payments;
  payments={
   ...payments,
   [key]:{
    paid:net>=suggestedNet-0.005,date,amount:net,epf,socso,eis,
-   grossAmount:Number(amount.toFixed(2))
+   grossAmount:payslipGross,
+   varianceReason,
+   normalHoursGross:Number(amount.toFixed(2))
   }
  };
  try{
@@ -793,14 +835,15 @@ function render(){
   .filter(e=>e.date.startsWith(month))
   .sort((a,b)=>b.date.localeCompare(a.date));
 
- const total=rows.reduce((sum,e)=>{
+ const normalRows=rows.filter(e=>!e.ph);
+ const total=normalRows.reduce((sum,e)=>{
   return sum+duration(e.start,e.end,e.break);
  },0);
- const totalSalary=rows.reduce((sum,e)=>{
+ const totalSalary=normalRows.reduce((sum,e)=>{
   return sum+duration(e.start,e.end,e.break)*rate;
  },0);
 
- $("days").textContent=new Set(rows.map(e=>e.date)).size;
+ $("days").textContent=new Set(normalRows.map(e=>e.date)).size;
  $("hours").textContent=fmt(total);
  $("salary").textContent=money(totalSalary);
 
@@ -846,7 +889,7 @@ function render(){
 
   const pay=document.createElement("div");
   pay.className="record-pay";
-  pay.textContent=money(h*rate);
+  pay.textContent=e.ph?"PH · excluded":money(h*rate);
 
   const mini=document.createElement("div");
   mini.className="mini";
@@ -1184,7 +1227,7 @@ $("csv").onclick=()=>{
  const lines=[
   [
    "Date","Clock In","Clock Out","Break Minutes",
-   "Paid Hours","Rate RM","PH Remark","Gross Salary RM",
+   "Hours","Rate RM","PH Remark","Normal Gross Salary RM (PH excluded)",
    "EPF RM","SOCSO RM","EIS RM","Net Salary Received RM",
    "Payment Status","Payment Date"
   ],
@@ -1199,7 +1242,7 @@ $("csv").onclick=()=>{
      e.date,e.start,e.end,e.break,
      h.toFixed(2),rate,
      e.ph?"PH":"No",
-     (h*rate).toFixed(2),
+     e.ph?"":(h*rate).toFixed(2),
      payment?Number(payment.grossAmount??(h*rate)).toFixed(2):"",
      payment?Number(payment.epf||0).toFixed(2):"",
      payment?Number(payment.socso||0).toFixed(2):"",
